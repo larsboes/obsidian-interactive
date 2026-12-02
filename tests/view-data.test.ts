@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { chartData, linkData, localPath, parseCsv, parseView, tableLinks, type ChartView, type LinkView } from '../src/view-data';
+import { chartData, kpiData, linkData, localPath, rootDotfile, parseCsv, parseView, statsData, tableLinks, type ChartView, type KpiView, type LineView, type LinkView, type StatsView } from '../src/view-data';
 
 const chart = parseView('view: chart\ndata: ledger.csv\nx: date\ny: price_eur\nlabel: Cost\ncount: Trips\ngroup: month\nunit: EUR') as ChartView;
+const line = parseView('view: line\ndata: ledger.csv\nx: date\ny: price_eur\nlabel: Cost\ngroup: month\nunit: EUR') as LineView;
+const stats = parseView('view: stats\ndata: ledger.csv\ny: price_eur\nlabel: Spend\nunit: EUR') as StatsView;
 const gallery = parseView('view: links\ntable: Proposals\nlink: Link\nname: Event\ndetails: Date, Where\nlayout: gallery') as LinkView;
 
 describe('local views', () => {
@@ -58,4 +60,34 @@ describe('local views', () => {
       expect(() => linkData(JSON.stringify([{ url: bad }]))).toThrow('HTTP(S)');
     }
   });
+
+  test('stats view summarizes totals, average, peak, and count in integer cents', () => {
+    const csv = 'date,price_eur\n2026-03-01,10.00\n2026-03-02,20.50\n2026-03-03,5.50\n';
+    expect(statsData(csv, 'csv', stats)).toEqual({
+      total: 36,
+      average: 12,
+      min: 5.5,
+      max: 20.5,
+      count: 3,
+    });
+    expect(chartData(csv, 'csv', line)).toEqual([{ label: '2026-03', total: 36, count: 3 }]);
+  });
+
+  test('kpi reads one flat object and reads root dotfiles only', () => {
+    const kpi = parseView('view: kpi\ndata: .health-snapshot.json\nfields: lastSleepHours = Sleep (h), restingHeartRate = Resting HR (bpm), hrvMs = HRV\nupdated: updatedAt') as KpiView;
+    expect(kpi.fields).toEqual([
+      { key: 'lastSleepHours', label: 'Sleep', unit: 'h' },
+      { key: 'restingHeartRate', label: 'Resting HR', unit: 'bpm' },
+      { key: 'hrvMs', label: 'HRV', unit: undefined },
+    ]);
+    const out = kpiData('{"updatedAt":"2026-01-01T08:00:00Z","lastSleepHours":7.25,"restingHeartRate":60,"hrvMs":null}', kpi);
+    expect(out.values.map((v) => v.value)).toEqual(['7.3', '60', '—']);
+    expect(out.updated?.toISOString()).toBe('2026-01-01T08:00:00.000Z');
+    expect(() => kpiData('[1]', kpi)).toThrow('one JSON object');
+    expect(() => kpiData('{"lastSleepHours":"5"}', kpi)).toThrow('must be a number');
+    expect(() => parseView('view: kpi\ndata: x.json\nfields: bad field')).toThrow('key = Label');
+    expect(rootDotfile('.health-snapshot.json')).toBe('.health-snapshot.json');
+    for (const bad of ['.obsidian/app.json', 'Areas/.x.json', '.env', '..json', '.x.json/y']) expect(rootDotfile(bad)).toBeNull();
+  });
 });
+

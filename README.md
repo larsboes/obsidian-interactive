@@ -58,6 +58,24 @@ must be unique. `group: month` takes ISO dates, sums the values, and optionally 
 count measure. `unit: EUR` sums integer cents and formats euro values. The chart updates
 when its local data changes. Limits: 1 MiB per file, 10,000 records, 120 bars.
 
+`view: kpi` shows up to six numbers from one flat JSON object, such as a status snapshot
+that another app rewrites:
+
+````markdown
+```interactive-view
+view: kpi
+data: .health-snapshot.json
+fields: lastSleepHours = Sleep (h), hrvMs = HRV (ms), restingHeartRate = Resting heart rate (bpm)
+updated: updatedAt
+```
+````
+
+Each field is `key = Label (unit)`. Whole numbers stay whole; other numbers get one decimal;
+a missing or null value shows a dash. `updated:` names an ISO date field and adds a relative
+age, marked as stale after 72 hours. Only `kpi` may read a dotfile, and only a `.json` file
+directly in the vault root (`rootDotfile` in `src/view-data.ts`), because Obsidian does not
+index dotfiles. Hidden folders such as `.obsidian/` stay blocked.
+
 ````markdown
 ```interactive-view
 view: links

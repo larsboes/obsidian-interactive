@@ -68,11 +68,39 @@
   margin-block: 0.5em;
 }
 
-.interactive-view-controls label {
+.interactive-view-controls label,
+.interactive-segmented-field {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5em;
+}
+
+.interactive-segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-s);
+  background: var(--background-secondary);
+  border: 1px solid var(--view-border);
+  gap: 2px;
+}
+
+.interactive-segmented button {
+  height: auto;
+  padding: 0.2em 0.6em;
+  border-radius: calc(var(--radius-s) - 2px);
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.interactive-segmented button[aria-pressed="true"] {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
 }
 
 .interactive-view :is(.interactive-bars, .interactive-links) {
@@ -94,7 +122,16 @@
   grid-template-columns: minmax(4.2em, 1fr) minmax(2em, 3fr) minmax(4em, auto);
   align-items: center;
   gap: 0.5em;
+  padding: 0.2em 0.4em;
+  border-radius: var(--radius-s);
   font-variant-numeric: tabular-nums;
+  transition: background 140ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .interactive-bar:hover {
+    background: var(--background-secondary);
+  }
 }
 
 .interactive-bar-track {
@@ -120,15 +157,27 @@
   box-sizing: border-box;
   height: 100%;
   gap: 0.65em;
-  padding: 0.55em;
+  padding: 0.6em;
+  background: var(--background-secondary);
   border: 1px solid var(--view-border);
   border-radius: var(--radius-m);
   text-decoration: none;
   color: var(--text-normal);
+  transition: border-color 150ms ease, background 150ms ease, transform 150ms ease;
 }
 
-.interactive-link-card:is(:hover, :focus-visible) {
+@media (hover: hover) and (pointer: fine) {
+  .interactive-link-card:hover {
+    transform: translateY(-1px);
+    border-color: color-mix(in srgb, var(--interactive-accent) 55%, var(--view-border));
+    background: color-mix(in srgb, var(--interactive-accent) 6%, var(--background-secondary));
+  }
+}
+
+.interactive-link-card:focus-visible {
   border-color: var(--interactive-accent);
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
 }
 
 .is-gallery .interactive-link-card { flex-direction: column; }
@@ -166,3 +215,76 @@
   align-content: start;
   gap: 0.18em;
 }
+
+.interactive-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5em), 1fr));
+  gap: 0.55em;
+  margin-top: 0.45em;
+}
+
+.interactive-stat-card {
+  display: grid;
+  gap: 0.2em;
+  padding: 0.6em 0.75em;
+  background: var(--background-secondary);
+  border: 1px solid var(--view-border);
+  border-radius: var(--radius-m);
+  font-variant-numeric: tabular-nums;
+}
+
+.interactive-stat-label {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.interactive-stat-value {
+  font-size: 1.15em;
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+}
+
+.interactive-line-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 0.4em;
+  overflow: visible;
+}
+
+.interactive-line-axis {
+  stroke: var(--background-modifier-border);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.interactive-line-area {
+  fill: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+}
+
+.interactive-line-path {
+  fill: none;
+  stroke: var(--interactive-accent);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.interactive-line-dot {
+  fill: var(--interactive-accent);
+}
+
+.interactive-line-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5em;
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  margin-top: 0.25em;
+}
+
+.interactive-kpi .interactive-stat-value { font-size: 1.6em; letter-spacing: -0.02em; line-height: 1.15; }
+.interactive-kpi-line { display: flex; align-items: baseline; gap: 0.3em; }
+.interactive-kpi-unit { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.interactive-kpi-updated { margin-top: 0.4em; font-size: var(--font-ui-smaller); }
+.interactive-kpi-updated.is-stale { color: var(--text-warning); }

@@ -1,5 +1,5 @@
 import { App, MarkdownRenderChild, TFile } from 'obsidian';
-import { chartData, linkData, localPath, MAX_DATA_BYTES, parseView, tableLinks, type Bar, type Card, type ChartView, type LinkView } from './view-data';
+import { chartData, kpiData, linkData, localPath, MAX_DATA_BYTES, parseView, rootDotfile, statsData, tableLinks, type Bar, type Card, type ChartView, type KpiSummary, type KpiView, type LineView, type LinkView, type StatsSummary, type StatsView } from './view-data';
 
 export class InteractiveView extends MarkdownRenderChild {
   private active = false;
@@ -19,6 +19,10 @@ export class InteractiveView extends MarkdownRenderChild {
     this.registerEvent(vault.on('create', refresh));
     this.registerEvent(vault.on('delete', refresh));
     this.registerEvent(vault.on('rename', refresh));
+    // Dotfiles get no modify event; the raw adapter event covers a kpi snapshot that another app rewrites.
+    this.registerEvent(vault.on('raw' as 'modify', ((path: string) => {
+      if (rootDotfile(path) && this.watched.has(path)) void this.render();
+    }) as never));
     void this.render();
   }
 
@@ -34,6 +38,15 @@ export class InteractiveView extends MarkdownRenderChild {
     return { raw, format: file.extension.toLowerCase() };
   }
 
+  /** Root dotfiles are not in the vault index, so read them through the adapter. */
+  private async readDotfile(path: string) {
+    const adapter = this.app.vault.adapter;
+    const stat = await adapter.stat(path).catch(() => null);
+    if (!stat || stat.type !== 'file') throw new Error(`Local file not found: ${path}`);
+    if (stat.size > MAX_DATA_BYTES) throw new Error('Data exceeds 1 MiB. Choose a smaller input.');
+    return adapter.read(path).catch(() => { throw new Error(`Could not read local file: ${path}`); });
+  }
+
   private async render() {
     const revision = ++this.revision;
     const el = this.containerEl;
@@ -41,7 +54,8 @@ export class InteractiveView extends MarkdownRenderChild {
     const watched = this.watched = new Set();
     try {
       const spec = parseView(this.source);
-      const data = spec.data ? localPath(spec.data, this.owner) : undefined;
+      const dotfile = spec.view === 'kpi' ? rootDotfile(spec.data) : null;
+      const data = dotfile ?? (spec.data ? localPath(spec.data, this.owner) : undefined);
       if (data) watched.add(data);
       if (spec.view === 'links' && spec.table) watched.add(this.owner);
       let paint: (root: HTMLElement) => void;
@@ -49,6 +63,18 @@ export class InteractiveView extends MarkdownRenderChild {
         const file = await this.read(data, ['csv', 'json']);
         const bars = chartData(file.raw, file.format === 'csv' ? 'csv' : 'json', spec);
         paint = (root) => renderChart(root, spec, bars, this.chartState);
+      } else if (spec.view === 'line' && data) {
+        const file = await this.read(data, ['csv', 'json']);
+        const bars = chartData(file.raw, file.format === 'csv' ? 'csv' : 'json', spec);
+        paint = (root) => renderLine(root, spec, bars);
+      } else if (spec.view === 'stats' && data) {
+        const file = await this.read(data, ['csv', 'json']);
+        const stats = statsData(file.raw, file.format === 'csv' ? 'csv' : 'json', spec);
+        paint = (root) => renderStats(root, spec, stats);
+      } else if (spec.view === 'kpi' && data) {
+        const raw = dotfile ? await this.readDotfile(dotfile) : (await this.read(data, ['json'])).raw;
+        const summary = kpiData(raw, spec);
+        paint = (root) => renderKpi(root, spec, summary);
       } else if (spec.view === 'links') {
         let cards: Card[] = [];
         let cacheError = false;
@@ -95,12 +121,31 @@ function renderChart(root: HTMLElement, spec: ChartView, bars: Bar[], state: { m
     return input;
   }
   const month = spec.group === 'month' ? select('Period', [['', 'All months'], ...bars.map((bar): [string, string] => [bar.label, bar.label])], state.period) : null;
-  const metric = spec.count ? select('Measure', [['total', spec.label], ['count', spec.count]], state.metric) : null;
+  let metricValue = state.metric === 'count' && spec.count ? 'count' : 'total';
+  if (spec.count) {
+    const field = toolbar.createEl('div', { cls: 'interactive-segmented-field' });
+    field.createSpan({ cls: 'interactive-view-muted', text: 'Measure' });
+    const group = field.createDiv({ cls: 'interactive-segmented', attr: { role: 'group', 'aria-label': 'Measure' } });
+    const options: [string, string][] = [['total', spec.label], ['count', spec.count]];
+    const buttons = options.map(([val, text]) => {
+      const btn = group.createEl('button', {
+        text,
+        attr: { type: 'button', 'aria-pressed': String(val === metricValue) },
+      });
+      btn.addEventListener('click', () => {
+        if (metricValue === val) return;
+        metricValue = val;
+        for (const [b, v] of buttons) b.setAttribute('aria-pressed', String(v === metricValue));
+        paint();
+      });
+      return [btn, val] as const;
+    });
+  }
   if (!toolbar.childElementCount) toolbar.remove();
   const summary = root.createEl('p', { attr: { 'aria-live': 'polite' } });
   const plot = root.createEl('ul', { cls: 'interactive-bars' });
   function paint() {
-    state.metric = metric?.value ?? 'total';
+    state.metric = metricValue;
     state.period = month?.value ?? '';
     const count = state.metric === 'count';
     const filtered = bars.filter((bar) => !state.period || state.period === bar.label);
@@ -123,9 +168,95 @@ function renderChart(root: HTMLElement, spec: ChartView, bars: Bar[], state: { m
       row.createSpan({ text: format.format(value(bar)) });
     }
   }
-  metric?.addEventListener('change', paint);
   month?.addEventListener('change', paint);
   paint();
+}
+
+function renderKpi(root: HTMLElement, spec: KpiView, summary: KpiSummary) {
+  const grid = root.createDiv({ cls: 'interactive-stats interactive-kpi' });
+  for (const { label, value, unit } of summary.values) {
+    const card = grid.createDiv({ cls: 'interactive-stat-card' });
+    card.createSpan({ cls: 'interactive-stat-label', text: label });
+    const line = card.createDiv({ cls: 'interactive-kpi-line' });
+    line.createEl('strong', { cls: 'interactive-stat-value', text: value });
+    if (unit && value !== '—') line.createSpan({ cls: 'interactive-kpi-unit', text: unit });
+  }
+  if (summary.updated) {
+    const hours = (Date.now() - summary.updated.getTime()) / 3_600_000;
+    const ago = hours < 1 ? 'less than an hour ago' : hours < 48 ? `${Math.round(hours)} h ago` : `${Math.round(hours / 24)} days ago`;
+    root.createDiv({
+      cls: 'interactive-view-muted interactive-kpi-updated' + (hours > 72 ? ' is-stale' : ''),
+      text: `Updated ${ago}`,
+      attr: { title: summary.updated.toLocaleString() },
+    });
+  }
+}
+
+function renderStats(root: HTMLElement, spec: StatsView, stats: StatsSummary) {
+  if (!stats.count) { root.createEl('p', { text: 'No data rows.' }); return; }
+  const format = new Intl.NumberFormat(undefined, spec.unit ? { style: 'currency', currency: spec.unit } : { maximumFractionDigits: 2 });
+  const grid = root.createDiv({ cls: 'interactive-stats' });
+  const items: [string, string][] = [
+    [`Total (${spec.label})`, format.format(stats.total)],
+    ['Average', format.format(stats.average)],
+    ['Peak', format.format(stats.max)],
+    ['Records', String(stats.count)],
+  ];
+  for (const [label, value] of items) {
+    const card = grid.createDiv({ cls: 'interactive-stat-card' });
+    card.createSpan({ cls: 'interactive-stat-label', text: label });
+    card.createStrong({ cls: 'interactive-stat-value', text: value });
+  }
+}
+
+function renderLine(root: HTMLElement, spec: LineView, bars: Bar[]) {
+  if (!bars.length) { root.createEl('p', { text: 'No data rows.' }); return; }
+  const format = new Intl.NumberFormat(undefined, spec.unit ? { style: 'currency', currency: spec.unit } : { maximumFractionDigits: 2 });
+  const values = bars.map((b) => b.total);
+  const lo = Math.min(0, ...values), hi = Math.max(0, ...values);
+  const span = hi - lo || 1;
+  const w = 640, h = 160, padX = 12, padY = 14;
+  const xAt = (i: number) => bars.length === 1 ? w / 2 : padX + (i / (bars.length - 1)) * (w - padX * 2);
+  const yAt = (v: number) => h - padY - ((v - lo) / span) * (h - padY * 2);
+  const zeroY = yAt(0);
+  const pts = bars.map((b, i) => `${xAt(i).toFixed(1)},${yAt(b.total).toFixed(1)}`);
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.setAttribute('class', 'interactive-line-svg');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', spec.label);
+  const axis = document.createElementNS(svgNS, 'line');
+  axis.setAttribute('x1', String(padX));
+  axis.setAttribute('x2', String(w - padX));
+  axis.setAttribute('y1', zeroY.toFixed(1));
+  axis.setAttribute('y2', zeroY.toFixed(1));
+  axis.setAttribute('class', 'interactive-line-axis');
+  svg.appendChild(axis);
+  const area = document.createElementNS(svgNS, 'polygon');
+  area.setAttribute('points', `${xAt(0).toFixed(1)},${zeroY.toFixed(1)} ${pts.join(' ')} ${xAt(bars.length - 1).toFixed(1)},${zeroY.toFixed(1)}`);
+  area.setAttribute('class', 'interactive-line-area');
+  svg.appendChild(area);
+  const line = document.createElementNS(svgNS, 'polyline');
+  line.setAttribute('points', pts.join(' '));
+  line.setAttribute('class', 'interactive-line-path');
+  svg.appendChild(line);
+  for (const [i, bar] of bars.entries()) {
+    const dot = document.createElementNS(svgNS, 'circle');
+    dot.setAttribute('cx', xAt(i).toFixed(1));
+    dot.setAttribute('cy', yAt(bar.total).toFixed(1));
+    dot.setAttribute('r', '3.5');
+    dot.setAttribute('class', 'interactive-line-dot');
+    const title = document.createElementNS(svgNS, 'title');
+    title.textContent = `${bar.label}: ${format.format(bar.total)}`;
+    dot.appendChild(title);
+    svg.appendChild(dot);
+  }
+  root.appendChild(svg);
+  const foot = root.createDiv({ cls: 'interactive-line-footer interactive-view-muted' });
+  foot.createSpan({ text: bars[0].label });
+  foot.createSpan({ text: `${spec.label}: ${format.format(values.reduce((a, b) => a + b, 0))}` });
+  foot.createSpan({ text: bars[bars.length - 1].label });
 }
 
 function renderCards(root: HTMLElement, spec: LinkView, cards: Card[], resource: (image: string) => string | null) {

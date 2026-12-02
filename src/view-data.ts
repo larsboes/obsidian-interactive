@@ -6,10 +6,28 @@ interface Base { title?: string; data?: string }
 export interface ChartView extends Base {
   view: 'chart'; data: string; x: string; y: string; label: string; count?: string; group?: 'month'; unit?: 'EUR';
 }
+export interface LineView extends Base {
+  view: 'line'; data: string; x: string; y: string; label: string; group?: 'month'; unit?: 'EUR';
+}
+export interface StatsView extends Base {
+  view: 'stats'; data: string; y: string; label: string; unit?: 'EUR';
+}
+export interface KpiField { key: string; label: string; unit?: string }
+/** One flat JSON object, for example a status snapshot that another app rewrites. */
+export interface KpiView extends Base {
+  view: 'kpi'; data: string; fields: KpiField[]; updated?: string;
+}
 export interface LinkView extends Base {
   view: 'links'; layout: 'compact' | 'gallery'; table?: string; link: string; name: string; details: string[];
 }
-export type ViewSpec = ChartView | LinkView;
+export type ViewSpec = ChartView | LineView | StatsView | KpiView | LinkView;
+
+/** A JSON file directly in the vault root whose name starts with a dot. Only `kpi` may read it.
+ *  Obsidian does not index dotfiles, so a status snapshot written by another app lives there. */
+export function rootDotfile(value: string): string | null {
+  const path = value.trim();
+  return /^\.[A-Za-z0-9][A-Za-z0-9_-]*\.json$/.test(path) ? path : null;
+}
 
 /** No link resolution heuristics: paths are exact vault paths, or explicitly owner-relative. */
 export function localPath(value: string, owner: string): string {
@@ -37,15 +55,31 @@ export function parseView(source: string): ViewSpec {
   const view = get('view');
   const base = { title: get('title'), data: get('data') };
   let spec: ViewSpec;
-  if (view === 'chart') {
+  if (view === 'chart' || view === 'line') {
     const group = get('group');
     const unit = get('unit');
     if (group !== undefined && group !== 'month') throw new Error('Supported grouping: month.');
     if (unit !== undefined && unit !== 'EUR') throw new Error('Supported currency: EUR.');
     if (!base.data) throw new Error('Missing data:');
-    const count = get('count');
+    const count = view === 'chart' ? get('count') : undefined;
     if (count && !group) throw new Error('count: requires group: month.');
-    spec = { ...base, view, data: base.data, x: need('x'), y: need('y'), label: need('label'), count, group, unit };
+    spec = view === 'chart'
+      ? { ...base, view, data: base.data, x: need('x'), y: need('y'), label: need('label'), count, group, unit }
+      : { ...base, view, data: base.data, x: need('x'), y: need('y'), label: need('label'), group, unit };
+  } else if (view === 'stats') {
+    const unit = get('unit');
+    if (unit !== undefined && unit !== 'EUR') throw new Error('Supported currency: EUR.');
+    if (!base.data) throw new Error('Missing data:');
+    spec = { ...base, view, data: base.data, y: need('y'), label: need('label'), unit };
+  } else if (view === 'kpi') {
+    if (!base.data) throw new Error('Missing data:');
+    const fields = need('fields').split(',').map((part) => {
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^()]+?)\s*(?:\(([^()]+)\))?$/.exec(part.trim());
+      if (!m) throw new Error('Write each field as key = Label (unit).');
+      return { key: m[1], label: m[2], unit: m[3]?.trim() };
+    });
+    if (fields.length > 6) throw new Error('Use at most six fields.');
+    spec = { ...base, view, data: base.data, fields, updated: get('updated') };
   } else if (view === 'links') {
     const layout = get('layout') ?? 'compact';
     if (layout !== 'compact' && layout !== 'gallery') throw new Error('Supported layouts: compact, gallery.');
@@ -56,7 +90,7 @@ export function parseView(source: string): ViewSpec {
     const details = (get('details') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
     if (details.length > 6) throw new Error('Use at most six detail columns.');
     spec = { ...base, view, layout, table, link, name, details };
-  } else throw new Error('Supported views: chart, links.');
+  } else throw new Error('Supported views: chart, line, stats, kpi, links.');
   if (opts.size) throw new Error(`Unknown option: ${opts.keys().next().value}`);
   return spec;
 }
@@ -122,7 +156,32 @@ function isoDate(value: string): boolean {
 }
 
 export interface Bar { label: string; total: number; count: number }
-export function chartData(raw: string, format: 'csv' | 'json', spec: ChartView): Bar[] {
+export interface StatsSummary { total: number; average: number; min: number; max: number; count: number }
+
+export function statsData(raw: string, format: 'csv' | 'json', spec: StatsView): StatsSummary {
+  const records = format === 'csv' ? parseCsv(raw) : jsonRows(raw);
+  const money = spec.unit === 'EUR';
+  let sum = 0, min = Infinity, max = -Infinity, count = 0;
+  for (const [i, row] of records.entries()) {
+    const y = row.get(spec.y);
+    const numeric = typeof y === 'number' ? String(y) : typeof y === 'string' ? y.trim() : '';
+    const value = Number(numeric);
+    const scaled = money ? Math.round(value * 100) : value;
+    if (!/^[+-]?\d+(?:\.\d+)?$/.test(numeric) || !Number.isFinite(scaled)
+      || (money && (!/^[+-]?\d+(?:\.\d{1,2})?$/.test(numeric) || !Number.isSafeInteger(scaled)))) {
+      throw new Error(`Record ${i + 1}: expected ${money ? 'a price in euros' : 'a number'} in ${spec.y}.`);
+    }
+    sum += scaled;
+    if (scaled < min) min = scaled;
+    if (scaled > max) max = scaled;
+    count++;
+  }
+  const unscale = (n: number) => money ? n / 100 : n;
+  return count
+    ? { total: unscale(sum), average: unscale(sum / count), min: unscale(min), max: unscale(max), count }
+    : { total: 0, average: 0, min: 0, max: 0, count: 0 };
+}
+export function chartData(raw: string, format: 'csv' | 'json', spec: ChartView | LineView): Bar[] {
   const records = format === 'csv' ? parseCsv(raw) : jsonRows(raw);
   const bars = new Map<string, Bar>();
   for (const [i, row] of records.entries()) {
@@ -217,4 +276,29 @@ export function tableLinks(markdown: string, spec: LinkView, cache: Card[] = [])
     if (cards.length > MAX_CARDS) throw new Error('There are more than 120 link cards.');
   }
   return cards;
+}
+
+export interface KpiValue { label: string; value: string; unit?: string }
+export interface KpiSummary { values: KpiValue[]; updated?: Date }
+
+/** Whole numbers stay whole; other numbers get one decimal. A missing or null value shows a dash. */
+export function kpiData(raw: string, spec: KpiView): KpiSummary {
+  let value: unknown;
+  try { value = JSON.parse(raw); } catch { throw new Error('Invalid JSON data.'); }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('kpi data must be one JSON object.');
+  const record = value as Record<string, unknown>;
+  const values = spec.fields.map(({ key, label, unit }) => {
+    const cell = record[key];
+    if (cell === undefined || cell === null) return { label, value: '—', unit };
+    if (typeof cell !== 'number' || !Number.isFinite(cell)) throw new Error(`${key} must be a number.`);
+    return { label, value: Number.isInteger(cell) ? String(cell) : cell.toFixed(1), unit };
+  });
+  let updated: Date | undefined;
+  if (spec.updated) {
+    const stamp = record[spec.updated];
+    const date = typeof stamp === 'string' ? new Date(stamp) : undefined;
+    if (!date || Number.isNaN(date.getTime())) throw new Error(`${spec.updated} must be an ISO date.`);
+    updated = date;
+  }
+  return { values, updated };
 }

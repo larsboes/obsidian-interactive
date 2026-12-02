@@ -164,6 +164,16 @@ export default class HtmlEmbedPlugin extends Plugin {
       plugin.nativeEntries.delete(entry);
     });
 
+    // Delegate internal vault links inside native figures to Obsidian's workspace.
+    child.registerDomEvent(wrap, 'click', (event: MouseEvent) => {
+      const target = (event.target as HTMLElement | null)?.closest?.('a.internal-link');
+      if (!target) return;
+      const href = target.getAttribute('data-href') ?? target.getAttribute('href');
+      if (!href) return;
+      event.preventDefault();
+      void plugin.app.workspace.openLinkText(href, ctx.sourcePath);
+    });
+
     await entry.render();
   }
 
