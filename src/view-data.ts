@@ -15,7 +15,7 @@ export interface StatsView extends Base {
 export interface KpiField { key: string; label: string; unit?: string }
 /** One flat JSON object, for example a status snapshot that another app rewrites. */
 export interface KpiView extends Base {
-  view: 'kpi'; data: string; fields: KpiField[]; updated?: string;
+  view: 'kpi'; data: string; fields: KpiField[]; updated?: string; trend?: string;
 }
 export interface LinkView extends Base {
   view: 'links'; layout: 'compact' | 'gallery'; table?: string; link: string; name: string; details: string[];
@@ -79,7 +79,7 @@ export function parseView(source: string): ViewSpec {
       return { key: m[1], label: m[2], unit: m[3]?.trim() };
     });
     if (fields.length > 6) throw new Error('Use at most six fields.');
-    spec = { ...base, view, data: base.data, fields, updated: get('updated') };
+    spec = { ...base, view, data: base.data, fields, updated: get('updated'), trend: get('trend') };
   } else if (view === 'links') {
     const layout = get('layout') ?? 'compact';
     if (layout !== 'compact' && layout !== 'gallery') throw new Error('Supported layouts: compact, gallery.');
@@ -279,7 +279,7 @@ export function tableLinks(markdown: string, spec: LinkView, cache: Card[] = [])
 }
 
 export interface KpiValue { label: string; value: string; unit?: string }
-export interface KpiSummary { values: KpiValue[]; updated?: Date }
+export interface KpiSummary { values: KpiValue[]; updated?: Date; trend?: number[] }
 
 /** Whole numbers stay whole; other numbers get one decimal. A missing or null value shows a dash. */
 export function kpiData(raw: string, spec: KpiView): KpiSummary {
@@ -300,5 +300,13 @@ export function kpiData(raw: string, spec: KpiView): KpiSummary {
     if (!date || Number.isNaN(date.getTime())) throw new Error(`${spec.updated} must be an ISO date.`);
     updated = date;
   }
-  return { values, updated };
+  let trend: number[] | undefined;
+  if (spec.trend && record[spec.trend] != null) {
+    const series = record[spec.trend];
+    if (!Array.isArray(series) || series.length > 60 || !series.every((x) => typeof x === 'number' && Number.isFinite(x))) {
+      throw new Error(`${spec.trend} must be a list of at most 60 numbers.`);
+    }
+    if (series.length > 1) trend = series as number[];
+  }
+  return { values, updated, trend };
 }

@@ -288,3 +288,6 @@
 .interactive-kpi-unit { color: var(--text-muted); font-size: var(--font-ui-smaller); }
 .interactive-kpi-updated { margin-top: 0.4em; font-size: var(--font-ui-smaller); }
 .interactive-kpi-updated.is-stale { color: var(--text-warning); }
+.interactive-kpi-trend { display: block; width: 100%; max-width: 16em; height: 2.2em; margin-top: 0.45em; overflow: visible; }
+.interactive-kpi-trend polyline { fill: none; stroke: var(--interactive-accent); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.interactive-kpi-trend circle { fill: var(--interactive-accent); }

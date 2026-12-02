@@ -181,6 +181,7 @@ function renderKpi(root: HTMLElement, spec: KpiView, summary: KpiSummary) {
     line.createEl('strong', { cls: 'interactive-stat-value', text: value });
     if (unit && value !== '—') line.createSpan({ cls: 'interactive-kpi-unit', text: unit });
   }
+  if (summary.trend) renderSparkline(root, summary.trend, spec.trend ?? '');
   if (summary.updated) {
     const hours = (Date.now() - summary.updated.getTime()) / 3_600_000;
     const ago = hours < 1 ? 'less than an hour ago' : hours < 48 ? `${Math.round(hours)} h ago` : `${Math.round(hours / 24)} days ago`;
@@ -190,6 +191,28 @@ function renderKpi(root: HTMLElement, spec: KpiView, summary: KpiSummary) {
       attr: { title: summary.updated.toLocaleString() },
     });
   }
+}
+
+/** A small line of the series, oldest left. The last point is marked. */
+function renderSparkline(root: HTMLElement, series: number[], label: string) {
+  const w = 160, h = 32, pad = 3;
+  const min = Math.min(...series), max = Math.max(...series);
+  const span = max - min || 1;
+  const pts = series.map((v, i) => [pad + (i * (w - 2 * pad)) / (series.length - 1), h - pad - ((v - min) / span) * (h - 2 * pad)]);
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.setAttribute('class', 'interactive-kpi-trend');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `${label}: ${series.map((v) => (Number.isInteger(v) ? v : v.toFixed(1))).join(', ')}`);
+  const line = document.createElementNS(ns, 'polyline');
+  line.setAttribute('points', pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '));
+  svg.appendChild(line);
+  const [lx, ly] = pts[pts.length - 1];
+  const dot = document.createElementNS(ns, 'circle');
+  dot.setAttribute('cx', lx.toFixed(1)); dot.setAttribute('cy', ly.toFixed(1)); dot.setAttribute('r', '2.5');
+  svg.appendChild(dot);
+  root.appendChild(svg);
 }
 
 function renderStats(root: HTMLElement, spec: StatsView, stats: StatsSummary) {

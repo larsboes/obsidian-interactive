@@ -72,7 +72,8 @@ updated: updatedAt
 
 Each field is `key = Label (unit)`. Whole numbers stay whole; other numbers get one decimal;
 a missing or null value shows a dash. `updated:` names an ISO date field and adds a relative
-age, marked as stale after 72 hours. Only `kpi` may read a dotfile, and only a `.json` file
+age, marked as stale after 72 hours. `trend:` names a list of up to 60 numbers, oldest first,
+and draws it as a small line; with fewer than two numbers it draws nothing. Only `kpi` may read a dotfile, and only a `.json` file
 directly in the vault root (`rootDotfile` in `src/view-data.ts`), because Obsidian does not
 index dotfiles. Hidden folders such as `.obsidian/` stay blocked.
 

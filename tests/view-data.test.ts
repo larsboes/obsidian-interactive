@@ -86,6 +86,10 @@ describe('local views', () => {
     expect(() => kpiData('[1]', kpi)).toThrow('one JSON object');
     expect(() => kpiData('{"lastSleepHours":"5"}', kpi)).toThrow('must be a number');
     expect(() => parseView('view: kpi\ndata: x.json\nfields: bad field')).toThrow('key = Label');
+    const withTrend = parseView('view: kpi\ndata: x.json\nfields: a = A\ntrend: series') as KpiView;
+    expect(kpiData('{"a":1,"series":[6,7.5,8]}', withTrend).trend).toEqual([6, 7.5, 8]);
+    expect(kpiData('{"a":1}', withTrend).trend).toBeUndefined();
+    expect(() => kpiData('{"a":1,"series":[1,"x"]}', withTrend)).toThrow('list of at most 60 numbers');
     expect(rootDotfile('.health-snapshot.json')).toBe('.health-snapshot.json');
     for (const bad of ['.obsidian/app.json', 'Areas/.x.json', '.env', '..json', '.x.json/y']) expect(rootDotfile(bad)).toBeNull();
   });
