@@ -228,7 +228,7 @@ function renderStats(root: HTMLElement, spec: StatsView, stats: StatsSummary) {
   for (const [label, value] of items) {
     const card = grid.createDiv({ cls: 'interactive-stat-card' });
     card.createSpan({ cls: 'interactive-stat-label', text: label });
-    card.createStrong({ cls: 'interactive-stat-value', text: value });
+    card.createEl('strong', { cls: 'interactive-stat-value', text: value });
   }
 }
 
