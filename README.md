@@ -109,7 +109,9 @@ images. Copy the item into the cache when useful. The captured date is not the p
 or event date. The view never fetches metadata and does not change the source. Keep the plain
 Markdown links or ledger reference next to it as a fallback.
 
-Run `bun run check` to test and build. `bun run deploy` installs into the local vault
+Install a release with `main.js`, `manifest.json` and `styles.css` from the
+[latest release](https://github.com/larsboes/obsidian-interactive/releases/latest) in
+`<vault>/.obsidian/plugins/interactive/`, or with BRAT. Run `bun run check` to test and build. `bun run deploy` installs into the local vault
 (`OBSIDIAN_VAULT` can override the destination). Reload Interactive in Obsidian.
 
 ## Placement and verification
