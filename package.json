@@ -1,6 +1,12 @@
 {
-  "name": "interactive",
+  "name": "obsidian-interactive",
   "private": true,
+  "license": "MIT",
+  "author": "Lars Boes",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/larsboes/obsidian-interactive.git"
+  },
   "scripts": {
     "test": "bun test tests",
     "check": "bun run test && bun run build",

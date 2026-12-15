@@ -1,7 +1,7 @@
 # Interactive
 
 An Obsidian plugin that mounts interactive HTML figures, local charts and link cards inside
-notes. It works offline and does not depend on Learn or pi. A figure can come from any skill or
+notes. It works offline and does not depend on [Learn](https://github.com/larsboes/obsidian-pi-learn) or pi. A figure can come from any skill or
 from hand-written HTML. The [Anatomy](https://github.com/wheresryan22/anatomy) skill is one source.
 
 ## Obsidian: embed the interactive figure in the note
